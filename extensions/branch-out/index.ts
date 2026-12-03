@@ -923,6 +923,24 @@ function buildBranchCommand(forkFile: string): string {
 	return `pi --session ${shellQuote(forkFile)}`
 }
 
+function buildOrcaBranchCommand(forkFile: string, cwd: string): string {
+	if (process.platform !== "win32") {
+		return `cd ${shellQuote(cwd)} && ${buildBranchCommand(forkFile)}`
+	}
+
+	// Orca types startup commands into the configured shell. Encode the script so
+	// Windows PowerShell, cmd, and Bash do not reinterpret its paths or require &&.
+	// PowerShell recognizes typographic apostrophes as string delimiters too.
+	const quote = (value: string) => `'${value.replace(/['\u2018-\u201b]/g, "$&$&")}'`
+	const script = [
+		"$ErrorActionPreference = 'Stop'",
+		`Set-Location -LiteralPath ${quote(cwd)}`,
+		`pi --session ${quote(forkFile)}`,
+		"exit $LASTEXITCODE",
+	].join("; ")
+	return `powershell.exe -NoLogo -NoProfile -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`
+}
+
 function resolveOrcaCommand(): string {
 	return normalizeTerminalFlag(process.env.ORCA_CLI_COMMAND)
 		?? (process.env.ORCA_DEV_REPO_ROOT ? "orca-dev" : "orca")
@@ -1081,7 +1099,7 @@ async function openInOrca(
 		"--direction",
 		direction,
 		"--command",
-		`cd ${shellQuote(cwd)} && ${buildBranchCommand(forkFile)}`,
+		buildOrcaBranchCommand(forkFile, cwd),
 		"--json",
 	])
 	if (splitResult.code !== 0) {
